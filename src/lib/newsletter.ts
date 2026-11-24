@@ -117,8 +117,6 @@ export function buildArticleEmail(opts: {
   unsubscribe: string
   postalAddress?: string | null
   disclaimer?: string | null
-  /** Where the thumbs up / down replies go. Hidden when unset. */
-  feedbackEmail?: string | null
   date?: string | null
   topNews?: DigestItem[]
   topAnalysis?: DigestItem[]
@@ -135,7 +133,6 @@ export function buildArticleEmail(opts: {
     unsubscribe,
     postalAddress,
     disclaimer,
-    feedbackEmail,
     date,
     topNews = [],
     topAnalysis = [],
@@ -260,19 +257,6 @@ export function buildArticleEmail(opts: {
         ${topNews.length ? sectionHead("Today's Top News", base, 'Read More News') + newsRows : ''}
 
         ${topAnalysis.length ? sectionHead("Today's Top Analysis", base, 'Read More Analysis') + analysisRows : ''}
-
-        ${
-          feedbackEmail
-            ? `<tr><td align="center" style="padding:56px 32px 0;font-family:${font};">
-          <div style="font-size:30px;font-weight:700;color:#000000;">How would you rate this email?</div>
-          <div style="padding-top:16px;font-size:40px;line-height:1;">
-            <a href="mailto:${escape(feedbackEmail)}?subject=${encodeURIComponent(`Liked: ${title}`)}" style="text-decoration:none;">&#128077;</a>
-            &nbsp;&nbsp;
-            <a href="mailto:${escape(feedbackEmail)}?subject=${encodeURIComponent(`Did not like: ${title}`)}" style="text-decoration:none;">&#128078;</a>
-          </div>
-        </td></tr>`
-            : ''
-        }
 
         <tr><td align="center" style="padding:56px 32px 0;font-family:${font};font-size:15px;color:#555555;">
           &copy; ${year} ${escape(siteName)}. All Rights Reserved.
@@ -416,7 +400,6 @@ export async function digestFor(payload: any, article: any) {
     tagline: (settings?.tagline as string) ?? null,
     postalAddress: (settings?.postalAddress as string) ?? null,
     disclaimer: (settings?.articleDisclaimer as string) ?? null,
-    feedbackEmail: (settings?.contactEmail as string) ?? null,
     date: day(new Date().toISOString(), 'header'),
     topNews: docs.slice(0, 6),
     topAnalysis: docs.slice(6, 11),
