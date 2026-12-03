@@ -5,8 +5,16 @@ import { WholeImage } from '@/components/whole-image'
 
 /* --------------------------------------------------------------- shared */
 
+// 'thumb' asks for the 480 WebP where there is one: the cropped thumb is
+// the upload's own format, PNG up to 370 KB for a box 140 pixels wide, and
+// object-cover crops the 480 to the same box.
 const img = (m: any, size: 'thumb' | 'card' | 'wide' = 'card') =>
-  m?.url ? { url: m.sizes?.[size]?.url ?? m.url, alt: m.alt ?? '' } : null
+  m?.url
+    ? {
+        url: (size === 'thumb' ? m.sizes?.small?.url : null) ?? m.sizes?.[size]?.url ?? m.url,
+        alt: m.alt ?? '',
+      }
+    : null
 
 function Kicker({ children, tone = 'dark' }: { children: React.ReactNode; tone?: 'dark' | 'light' }) {
   return (
