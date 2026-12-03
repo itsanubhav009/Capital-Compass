@@ -39,7 +39,8 @@ export function WholeImage({
         alt=""
         aria-hidden
         fill
-        sizes={sizes}
+        // Blurred, so the smallest copy looks the same and costs a fraction.
+        sizes="200px"
         priority={priority}
         className={`scale-125 object-cover blur-2xl brightness-[0.55] ${backdropClassName}`}
       />

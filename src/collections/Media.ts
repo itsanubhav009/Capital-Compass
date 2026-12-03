@@ -15,6 +15,25 @@ const altFromFilename = (filename?: string | null): string => {
 
 const MAX_BYTES = 8_000_000
 
+/**
+ * The widths the site shows images at, as WebP. Each is stored as
+ * "<name>-w<width>.webp", a name lib/image-loader.ts can rewrite to give a
+ * phone the 480 copy and a wide screen the 1600 one, now that Vercel's
+ * optimizer (metered, and once exhausted, broken) no longer does that.
+ * `card` and `wide` keep their names because pages ask for them.
+ */
+export const RESPONSIVE = [
+  { name: 'small', width: 480 },
+  { name: 'card', width: 800 },
+  { name: 'large', width: 1200 },
+  { name: 'wide', width: 1600 },
+] as const
+/** Twice the 536px the newsletter shows its picture at. */
+export const EMAIL_WIDTH = 1072
+const QUALITY = 78
+export const responsiveName = (base: string, width: number) => `${base}-w${width}.webp`
+export const emailName = (base: string) => `${base}-email.jpg`
+
 export const Media: CollectionConfig = {
   slug: 'media',
   labels: { singular: 'Image', plural: 'Images' },
@@ -41,9 +60,24 @@ export const Media: CollectionConfig = {
     // Sharp generates these on upload, so the client never resizes anything.
     imageSizes: [
       { name: 'thumb', width: 480, height: 320, position: 'centre' },
-      { name: 'card', width: 800 },
-      { name: 'wide', width: 1600 },
+      ...RESPONSIVE.map((r) => ({
+        name: r.name,
+        width: r.width,
+        // A smaller original is kept at its own size rather than skipped, so
+        // every width always exists and lib/image-loader can ask for any.
+        withoutEnlargement: true,
+        formatOptions: { format: 'webp' as const, options: { quality: QUALITY } },
+        generateImageName: ({ originalName }: { originalName: string }) => responsiveName(originalName, r.width),
+      })),
       { name: 'og', width: 1200, height: 630, position: 'centre' },
+      {
+        // JPEG, because Outlook on Windows shows no WebP: the newsletter's picture.
+        name: 'email',
+        width: EMAIL_WIDTH,
+        withoutEnlargement: true,
+        formatOptions: { format: 'jpeg' as const, options: { quality: QUALITY, mozjpeg: true } },
+        generateImageName: ({ originalName }: { originalName: string }) => emailName(originalName),
+      },
     ],
     formatOptions: { format: 'webp', options: { quality: 80 } },
     mimeTypes: ['image/*'],
@@ -140,6 +174,134 @@ export const Media: CollectionConfig = {
             { status: 500 },
           )
         }
+      },
+    },
+    {
+      path: '/regenerate',
+      method: 'post',
+      /**
+       * Writes the WebP widths and the email JPEG for images uploaded before
+       * they existed, a few per call: POST {after: lastId, limit} until
+       * `done`. Safe to run again; it overwrites its own files.
+       *
+       * Not payload.update with the file: that regenerates every size, and
+       * the storage plugin then deletes the old files — which newsletters
+       * already in inboxes still link to. This adds files and leaves the
+       * rest alone.
+       */
+      handler: async (req) => {
+        if (!req.user) return Response.json({ error: 'Sign in first.' }, { status: 403 })
+        let body: any = {}
+        try {
+          body = typeof req.json === 'function' ? await req.json() : {}
+        } catch {
+          body = {}
+        }
+        const after = Number(body?.after) || 0
+        const limit = Math.min(Math.max(Number(body?.limit) || 4, 1), 10)
+        const bucket = process.env.S3_BUCKET
+        const publicUrl = process.env.S3_PUBLIC_URL
+        if (!bucket || !publicUrl) {
+          return Response.json({ error: 'Object storage is not configured here.' }, { status: 400 })
+        }
+
+        const sharp = req.payload.config.sharp as any
+        const { S3Client, PutObjectCommand } = await import('@aws-sdk/client-s3')
+        const s3 = new S3Client({
+          endpoint: process.env.S3_ENDPOINT,
+          region: process.env.S3_REGION || 'auto',
+          credentials: {
+            accessKeyId: process.env.S3_ACCESS_KEY_ID || '',
+            secretAccessKey: process.env.S3_SECRET_ACCESS_KEY || '',
+          },
+          forcePathStyle: true,
+        })
+        const pool = (req.payload.db as any).pool
+
+        const { docs } = await req.payload.find({
+          collection: 'media',
+          where: { id: { greater_than: after } },
+          sort: 'id',
+          limit,
+          depth: 0,
+        })
+
+        const results: Record<string, unknown>[] = []
+        for (const doc of docs as any[]) {
+          try {
+            if (!doc.filename || !/^image\/(jpeg|png|webp|gif|avif|tiff)/.test(String(doc.mimeType))) {
+              results.push({ id: doc.id, filename: doc.filename, skipped: 'not a photo' })
+              continue
+            }
+            const res = await fetch(`${publicUrl}/${encodeURIComponent(doc.filename)}`)
+            if (!res.ok) throw new Error(`the original returned ${res.status}`)
+            const input = Buffer.from(await res.arrayBuffer())
+            const base = String(doc.filename).replace(/\.[^.]+$/, '')
+
+            const outputs = [
+              ...RESPONSIVE.map((r) => ({
+                name: r.name as string,
+                width: r.width as number,
+                filename: responsiveName(base, r.width),
+                mime: 'image/webp',
+                encode: (s: any) => s.webp({ quality: QUALITY }),
+              })),
+              {
+                name: 'email',
+                width: EMAIL_WIDTH,
+                filename: emailName(base),
+                mime: 'image/jpeg',
+                // JPEG has no transparency; a transparent PNG would turn black.
+                encode: (s: any) => s.flatten({ background: '#ffffff' }).jpeg({ quality: QUALITY, mozjpeg: true }),
+              },
+            ]
+
+            const sets: string[] = []
+            const values: unknown[] = []
+            const sizes: Record<string, number> = {}
+            for (const o of outputs) {
+              const resized = sharp(input, { failOn: 'none' }).rotate().resize({ width: o.width, withoutEnlargement: true })
+              const { data, info } = await o.encode(resized).toBuffer({ resolveWithObject: true })
+              await s3.send(
+                new PutObjectCommand({
+                  Bucket: bucket,
+                  Key: [doc.prefix, o.filename].filter(Boolean).join('/'),
+                  Body: data,
+                  ContentType: o.mime,
+                  // The name changes whenever the picture does, so browsers may keep it.
+                  CacheControl: 'public, max-age=31536000, immutable',
+                }),
+              )
+              sizes[o.name] = info.size
+              const cols: Record<string, unknown> = {
+                url: `${publicUrl}/${o.filename}`,
+                width: info.width,
+                height: info.height,
+                mime_type: o.mime,
+                filesize: info.size,
+                filename: o.filename,
+              }
+              for (const [k, v] of Object.entries(cols)) {
+                values.push(v)
+                sets.push(`"sizes_${o.name}_${k}" = $${values.length}`)
+              }
+            }
+            values.push(doc.id)
+            await pool.query(`UPDATE "media" SET ${sets.join(', ')} WHERE "id" = $${values.length}`, values)
+            results.push({
+              id: doc.id,
+              filename: doc.filename,
+              wasWide: doc.sizes?.wide?.filesize ?? null,
+              wasCard: doc.sizes?.card?.filesize ?? null,
+              now: sizes,
+            })
+          } catch (e: any) {
+            results.push({ id: doc.id, filename: doc.filename, error: e?.message || String(e) })
+          }
+        }
+
+        const last = (docs as any[]).at(-1)?.id ?? after
+        return Response.json({ done: docs.length < limit, next: last, results })
       },
     },
   ],

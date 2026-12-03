@@ -145,7 +145,7 @@ export function RoundStrip({
       {backdrop && (
         // Blurred: these pictures are graphics with words set into them, and
         // sharp they read through the heading and the headlines above them.
-        <Image src={backdrop} alt="" fill sizes="100vw" className="scale-110 object-cover object-bottom opacity-60 blur-2xl" />
+        <Image src={backdrop} alt="" fill sizes="200px" className="scale-110 object-cover object-bottom opacity-60 blur-2xl" />
       )}
       <span
         aria-hidden

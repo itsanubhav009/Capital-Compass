@@ -6,7 +6,9 @@ export type NavChild = { title: string; slug: string }
 export type NavItem = { key: string; title: string; slug?: string; children?: NavChild[] }
 export type Tag = { title: string; slug: string }
 
-const img = (m: any) => m?.sizes?.thumb?.url ?? m?.url ?? null
+// The 480 WebP where it exists: lighter than the cropped thumb, which is the
+// upload's own format and was up to 370 KB as PNG for an 80-pixel box.
+const img = (m: any) => m?.sizes?.small?.url ?? m?.sizes?.thumb?.url ?? m?.url ?? null
 const day = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : undefined
 

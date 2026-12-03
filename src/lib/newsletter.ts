@@ -388,11 +388,13 @@ export async function digestFor(payload: any, article: any) {
     standfirst: (article.standfirst as string) ?? null,
     bodyText: lexicalToText(article.body),
     url: `${base}/insight/${article.slug}`,
-    // The card size: 800px wide at the picture's own shape. The og size is
-    // cropped to 1200×630, which cut the edges off graphics, and was half as
-    // heavy again for an image shown at 536px.
+    // The email size: a JPEG at the picture's own shape, twice the 536px it
+    // is shown at so it stays sharp on phones. JPEG, not the site's WebP,
+    // because Outlook on Windows shows no WebP. The og size is cropped to
+    // 1200×630, which cut the edges off graphics.
     imageUrl: safeUrl(
-      article?.featuredImage?.sizes?.card?.url ??
+      article?.featuredImage?.sizes?.email?.url ??
+        article?.featuredImage?.sizes?.card?.url ??
         article?.featuredImage?.sizes?.wide?.url ??
         article?.featuredImage?.url,
     ),
