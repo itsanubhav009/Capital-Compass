@@ -84,7 +84,15 @@ export async function generateMetadata(): Promise<Metadata> {
       statusBarStyle: 'default' as const,
     },
     icons: {
-      icon: '/icons/favicon-32.png',
+      // The $M€ mark, which Google shows beside the site in search results.
+      // Square, white, in multiples of 48px, which is what Google asks for.
+      // Browsers use the same files for the tab icon; the home-screen icon
+      // (apple) and the app icons in manifest.ts stay the old mark.
+      icon: [
+        { url: '/icons/favicon-48.png', sizes: '48x48', type: 'image/png' },
+        { url: '/icons/favicon-96.png', sizes: '96x96', type: 'image/png' },
+        { url: '/icons/favicon-192.png', sizes: '192x192', type: 'image/png' },
+      ],
       apple: '/icons/apple-touch-icon.png',
     },
   }
